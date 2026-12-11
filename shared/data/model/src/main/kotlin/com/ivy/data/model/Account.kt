@@ -19,4 +19,7 @@ data class Account(
     val icon: IconAsset?,
     val includeInBalance: Boolean,
     override val orderNum: Double,
+    val isCreditCard: Boolean = false,
+    /** Day of month the card statement closes, 1..28. */
+    val statementDay: Int = 1,
 ) : Identifiable<AccountId>, Reorderable

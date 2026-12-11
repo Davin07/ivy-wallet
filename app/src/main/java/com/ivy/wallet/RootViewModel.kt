@@ -10,10 +10,13 @@ import com.ivy.base.legacy.stringRes
 import com.ivy.base.model.TransactionType
 import com.ivy.data.db.dao.read.SettingsDao
 import com.ivy.data.repository.LegalRepository
+import com.ivy.domain.CaptureStartExtra
 import com.ivy.frp.test.TestIdlingResource
 import com.ivy.legacy.IvyWalletCtx
 import com.ivy.legacy.utils.ioThread
 import com.ivy.legacy.utils.readOnly
+import com.ivy.navigation.CaptureReviewScreen
+import com.ivy.navigation.CreditCardsScreen
 import com.ivy.navigation.DisclaimerScreen
 import com.ivy.navigation.EditTransactionScreen
 import com.ivy.navigation.MainScreen
@@ -121,6 +124,16 @@ class RootViewModel @Inject constructor(
                 )
             )
 
+            return true
+        }
+
+        if (intent.getBooleanExtra(CaptureStartExtra.EXTRA_CAPTURE_REVIEW, false)) {
+            nav.navigateTo(CaptureReviewScreen)
+            return true
+        }
+
+        if (intent.getBooleanExtra(CaptureStartExtra.EXTRA_CREDIT_CARDS, false)) {
+            nav.navigateTo(CreditCardsScreen)
             return true
         }
 

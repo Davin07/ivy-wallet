@@ -4,6 +4,8 @@ import android.content.Context
 import com.ivy.data.db.IvyRoomDatabase
 import com.ivy.data.db.dao.read.AccountDao
 import com.ivy.data.db.dao.read.BudgetDao
+import com.ivy.data.db.dao.read.CaptureDao
+import com.ivy.data.db.dao.read.CaptureRuleDao
 import com.ivy.data.db.dao.read.CategoryDao
 import com.ivy.data.db.dao.read.ExchangeRatesDao
 import com.ivy.data.db.dao.read.LoanDao
@@ -16,6 +18,8 @@ import com.ivy.data.db.dao.read.TransactionDao
 import com.ivy.data.db.dao.read.UserDao
 import com.ivy.data.db.dao.write.WriteAccountDao
 import com.ivy.data.db.dao.write.WriteBudgetDao
+import com.ivy.data.db.dao.write.WriteCaptureDao
+import com.ivy.data.db.dao.write.WriteCaptureRuleDao
 import com.ivy.data.db.dao.write.WriteCategoryDao
 import com.ivy.data.db.dao.write.WriteExchangeRatesDao
 import com.ivy.data.db.dao.write.WriteLoanDao
@@ -102,6 +106,16 @@ object RoomDbModule {
     }
 
     @Provides
+    fun provideCaptureDao(db: IvyRoomDatabase): CaptureDao {
+        return db.captureDao
+    }
+
+    @Provides
+    fun provideCaptureRuleDao(db: IvyRoomDatabase): CaptureRuleDao {
+        return db.captureRuleDao
+    }
+
+    @Provides
     fun provideExchangeRatesDao(
         roomDatabase: IvyRoomDatabase
     ): ExchangeRatesDao {
@@ -116,6 +130,16 @@ object RoomDbModule {
     @Provides
     fun provideWriteTransactionDao(db: IvyRoomDatabase): WriteTransactionDao {
         return db.writeTransactionDao
+    }
+
+    @Provides
+    fun provideWriteCaptureDao(db: IvyRoomDatabase): WriteCaptureDao {
+        return db.writeCaptureDao
+    }
+
+    @Provides
+    fun provideWriteCaptureRuleDao(db: IvyRoomDatabase): WriteCaptureRuleDao {
+        return db.writeCaptureRuleDao
     }
 
     @Provides

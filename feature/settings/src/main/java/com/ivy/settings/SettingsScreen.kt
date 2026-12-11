@@ -48,6 +48,8 @@ import com.ivy.legacy.IvyWalletPreview
 import com.ivy.legacy.rootScreen
 import com.ivy.legacy.utils.drawColoredShadow
 import com.ivy.navigation.AttributionsScreen
+import com.ivy.navigation.CaptureReviewScreen
+import com.ivy.navigation.CreditCardsScreen
 import com.ivy.navigation.ContributorsScreen
 import com.ivy.navigation.ExchangeRatesScreen
 import com.ivy.navigation.FeaturesScreen
@@ -387,6 +389,26 @@ private fun BoxWithConstraintsScope.UI(
             CustomFeatures(
                 onClick = { nav.navigateTo(FeaturesScreen) }
             )
+
+            Spacer(Modifier.height(12.dp))
+
+            SettingsDefaultButton(
+                icon = R.drawable.ic_vue_messages_msg,
+                text = "SMS capture",
+                description = "Turn bank SMS into transactions automatically"
+            ) {
+                nav.navigateTo(CaptureReviewScreen)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SettingsDefaultButton(
+                icon = R.drawable.ic_vue_money_card,
+                text = "Credit cards",
+                description = "Statement cycles, cashback and bill payments"
+            ) {
+                nav.navigateTo(CreditCardsScreen)
+            }
         }
 
 //        item {

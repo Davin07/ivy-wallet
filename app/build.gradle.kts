@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -6,17 +8,29 @@ plugins {
     id("dagger.hilt.android.plugin")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
     id("io.gitlab.arturbosch.detekt")
 }
+
+/**
+ * Personal fork: no google-services plugin, because the release build uses its own package id
+ * and is signed with our own key. Firebase would reject that combination anyway.
+ */
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(key: String, env: String): String? =
+    keystoreProperties.getProperty(key) ?: System.getenv(env)
 
 android {
     namespace = "com.ivy.wallet"
     compileSdk = libs.versions.compile.sdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.ivy.wallet"
+        applicationId = "com.davin.ivy"
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.compile.sdk.get().toInt()
         versionName = libs.versions.version.name.get()
@@ -36,10 +50,11 @@ android {
         }
 
         create("release") {
-            storeFile = file("../sign.jks")
-            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
-            keyAlias = System.getenv("SIGNING_KEY_ALIAS")
-            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            val storePath = signingValue("storeFile", "SIGNING_STORE_FILE") ?: "../sign.jks"
+            storeFile = rootProject.file(storePath)
+            storePassword = signingValue("storePassword", "SIGNING_STORE_PASSWORD")
+            keyAlias = signingValue("keyAlias", "SIGNING_KEY_ALIAS")
+            keyPassword = signingValue("keyPassword", "SIGNING_KEY_PASSWORD")
         }
     }
 
@@ -57,7 +72,7 @@ android {
 
             signingConfig = signingConfigs.getByName("release")
 
-            resValue("string", "app_name", "Ivy Wallet")
+            resValue("string", "app_name", "Ivy Cards")
         }
 
         debug {
@@ -70,7 +85,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
 
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "Ivy Wallet Debug")
+            resValue("string", "app_name", "Ivy Cards Debug")
         }
 
         create("demo") {
@@ -89,7 +104,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
 
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "Ivy Wallet")
+            resValue("string", "app_name", "Ivy Cards")
         }
     }
 
@@ -125,6 +140,8 @@ dependencies {
     implementation(projects.feature.attributions)
     implementation(projects.feature.balance)
     implementation(projects.feature.budgets)
+    implementation(projects.feature.capture)
+    implementation(projects.feature.cards)
     implementation(projects.feature.categories)
     implementation(projects.feature.contributors)
     implementation(projects.feature.disclaimer)
@@ -171,6 +188,8 @@ dependencies {
     implementation(libs.bundles.hilt)
     implementation(libs.material)
     ksp(libs.hilt.compiler)
+    // Aggregates @HiltWorker modules from library modules into the app's component graph.
+    ksp(libs.androidx.hilt.compiler)
 
     implementation(libs.bundles.room)
     ksp(libs.room.compiler)

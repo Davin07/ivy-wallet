@@ -145,3 +145,9 @@ data object ReleasesScreen : Screen
 data object DisclaimerScreen : Screen
 
 data object PollScreen : Screen
+
+data object CaptureReviewScreen : Screen
+
+data object CaptureRulesScreen : Screen
+
+data object CreditCardsScreen : Screen

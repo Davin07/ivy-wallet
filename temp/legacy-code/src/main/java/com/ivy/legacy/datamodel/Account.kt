@@ -23,6 +23,8 @@ data class Account(
     val icon: String? = null,
     val orderNum: Double = 0.0,
     val includeInBalance: Boolean = true,
+    val isCreditCard: Boolean = false,
+    val statementDay: Int = 1,
 
     val isSynced: Boolean = false,
     val isDeleted: Boolean = false,
@@ -36,6 +38,8 @@ data class Account(
         icon = icon,
         orderNum = orderNum,
         includeInBalance = includeInBalance,
+        isCreditCard = isCreditCard,
+        statementDay = statementDay,
         isSynced = isSynced,
         isDeleted = isDeleted,
         id = id
@@ -55,6 +59,8 @@ data class Account(
                 icon = icon?.let(IconAsset::from)?.getOrNull(),
                 includeInBalance = includeInBalance,
                 orderNum = orderNum,
+                isCreditCard = isCreditCard,
+                statementDay = statementDay,
             )
         }
     }

@@ -7,6 +7,9 @@ import androidx.compose.runtime.Composable
 import com.ivy.attributions.AttributionsScreenImpl
 import com.ivy.balance.BalanceScreen
 import com.ivy.budgets.BudgetScreen
+import com.ivy.capture.ui.CaptureReviewScreen as CaptureReviewScreenUi
+import com.ivy.capture.ui.CaptureRulesScreen as CaptureRulesScreenUi
+import com.ivy.cards.ui.CreditCardsScreen as CreditCardsScreenUi
 import com.ivy.categories.CategoriesScreen
 import com.ivy.contributors.ContributorsScreenImpl
 import com.ivy.disclaimer.DisclaimerScreenImpl
@@ -20,6 +23,9 @@ import com.ivy.main.MainScreen
 import com.ivy.navigation.AttributionsScreen
 import com.ivy.navigation.BalanceScreen
 import com.ivy.navigation.BudgetScreen
+import com.ivy.navigation.CaptureReviewScreen
+import com.ivy.navigation.CaptureRulesScreen
+import com.ivy.navigation.CreditCardsScreen
 import com.ivy.navigation.CSVScreen
 import com.ivy.navigation.CategoriesScreen
 import com.ivy.navigation.ContributorsScreen
@@ -88,5 +94,8 @@ fun BoxWithConstraintsScope.IvyNavGraph(screen: Screen?) {
         ReleasesScreen -> ReleasesScreenImpl()
         DisclaimerScreen -> DisclaimerScreenImpl()
         PollScreen -> PollScreen()
+        CaptureReviewScreen -> CaptureReviewScreenUi()
+        CaptureRulesScreen -> CaptureRulesScreenUi()
+        CreditCardsScreen -> CreditCardsScreenUi()
     }
 }

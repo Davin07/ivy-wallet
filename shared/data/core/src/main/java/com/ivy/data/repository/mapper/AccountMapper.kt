@@ -28,6 +28,8 @@ class AccountMapper @Inject constructor(
             icon = icon?.let(IconAsset::from)?.getOrNull(),
             includeInBalance = includeInBalance,
             orderNum = orderNum,
+            isCreditCard = isCreditCard,
+            statementDay = statementDay,
         )
     }
 
@@ -39,6 +41,8 @@ class AccountMapper @Inject constructor(
             icon = icon?.id,
             orderNum = orderNum,
             includeInBalance = includeInBalance,
+            isCreditCard = isCreditCard,
+            statementDay = statementDay,
             id = id.value,
             isSynced = true, // TODO: Delete this
         )

@@ -26,6 +26,13 @@ data class AccountEntity(
     @SerialName("includeInBalance")
     val includeInBalance: Boolean = true,
 
+    @SerialName("isCreditCard")
+    val isCreditCard: Boolean = false,
+
+    /** Day of month the card statement closes, 1..28. */
+    @SerialName("statementDay")
+    val statementDay: Int = 1,
+
     @Deprecated("Obsolete field used for cloud sync. Can't be deleted because of backwards compatibility")
     @SerialName("isSynced")
     val isSynced: Boolean = false,

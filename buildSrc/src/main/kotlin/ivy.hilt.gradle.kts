@@ -13,4 +13,6 @@ kotlin {
 dependencies {
     implementation(libs.bundles.hilt)
     ksp(catalog.library("hilt-compiler"))
+    // Required for @HiltWorker: without it, WorkManager cannot instantiate Hilt workers.
+    ksp(catalog.library("androidx-hilt-compiler"))
 }
