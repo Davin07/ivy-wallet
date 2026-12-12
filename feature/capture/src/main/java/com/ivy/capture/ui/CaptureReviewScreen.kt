@@ -39,15 +39,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ivy.capture.engine.CaptureDiagnostics
+import com.ivy.capture.engine.SmsTemplate
 import com.ivy.data.db.entity.SmsCaptureEntity
 import com.ivy.data.model.Account
 import com.ivy.data.model.capture.CaptureDirection
@@ -150,8 +151,8 @@ private fun CaptureReviewUi(
 }
 
 /**
- * Sends every missed message out in one tap, so a format we don't parse yet can be
- * handed back for a fix without searching the phone's inbox by hand.
+ * Sends the shape of every missed message, never its contents: amounts, account
+ * numbers, counterparties and merchant names are replaced on the device first.
  */
 @Composable
 private fun ShareNotCapturedButton(captures: List<SmsCaptureEntity>) {
@@ -161,7 +162,8 @@ private fun ShareNotCapturedButton(captures: List<SmsCaptureEntity>) {
             val text = captures
                 .take(60)
                 .joinToString(separator = "\n\n") { capture ->
-                    "${capture.senderKey} (${plainReason(capture.rejectReason)}):\n${capture.body}"
+                    "${capture.senderKey} (${plainReason(capture.rejectReason)}):\n" +
+                        SmsTemplate.sanitize(capture.body)
                 }
                 .take(40_000)
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -169,10 +171,10 @@ private fun ShareNotCapturedButton(captures: List<SmsCaptureEntity>) {
                 putExtra(Intent.EXTRA_SUBJECT, "Ivy Plus — messages not captured")
                 putExtra(Intent.EXTRA_TEXT, text)
             }
-            context.startActivity(Intent.createChooser(intent, "Share missed messages"))
+            context.startActivity(Intent.createChooser(intent, "Share message templates"))
         }
     ) {
-        Text("Share all")
+        Text("Share template")
     }
 }
 
@@ -189,6 +191,13 @@ private fun NotCapturedRow(capture: SmsCaptureEntity) {
             text = plainReason(capture.rejectReason),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
+        )
+        Text(
+            text = capture.body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -219,6 +228,7 @@ private fun plainReason(reason: String?): String = when {
     reason.startsWith("No financial keywords") -> "Not a payment alert"
     reason.startsWith("No monetary amount") -> "No amount found in the message"
     reason.startsWith("Matched SMS promo") -> "Looks like a promotion"
+    reason.startsWith("Sender filtered") -> "Reads like a payment, but the sender is not a bank id"
     reason.startsWith("Parser error") -> "Could not read this message"
     else -> reason
 }

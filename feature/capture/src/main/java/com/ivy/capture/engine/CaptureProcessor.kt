@@ -73,9 +73,13 @@ class CaptureProcessor @Inject constructor(
         body: String,
         receivedAt: Instant,
     ): CaptureOutcome {
-        if (body.isBlank() || !SenderFilter.isAllowedSmsSender(sender)) {
+        if (body.isBlank()) {
             return CaptureOutcome.Ignored
         }
+        // Senders the filter drops (promotional headers, plain phone numbers) are only
+        // ignored *after* parsing, so an alert that merely arrived under an odd sender id
+        // shows up as "not captured" instead of vanishing without a trace.
+        val senderAllowed = SenderFilter.isAllowedSmsSender(sender)
         val senderKey = SenderFilter.normalizeSenderKey(sender)
         val fingerprint = CaptureFingerprint.of(senderKey, body, receivedAt)
         if (captureDao.findByFingerprint(fingerprint) != null) {
@@ -94,6 +98,19 @@ class CaptureProcessor @Inject constructor(
             Timber.e(e, "SMS parser threw")
             storeRejected(sender, senderKey, body, receivedAt, fingerprint, "Parser error: ${e.message}")
             return CaptureOutcome.Rejected("Parser error")
+        }
+        if (!senderAllowed) {
+            if (parsed.isFinancial && parsed.amount != null) {
+                storeRejected(
+                    sender = sender,
+                    senderKey = senderKey,
+                    body = body,
+                    receivedAt = receivedAt,
+                    fingerprint = fingerprint,
+                    reason = "Sender filtered (promo or phone number) but message looks financial",
+                )
+            }
+            return CaptureOutcome.Ignored
         }
         val direction = parsed.type
         val amountPaise = parsed.amount
