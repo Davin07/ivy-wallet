@@ -189,6 +189,13 @@ object FinancialParser {
     private val MULTILINE_FROM_PAYEE = Pattern.compile("(?im)^\\s*from\\s+([A-Za-z0-9@._\\-&' ]{2,35}?)\\s*$")
 
     private val PAYEE_PATTERNS = listOf(
+        // Card spends: "Spent Rs.9452 On HDFC Bank Card 1408 At ..SHUBHASRI VENTUR_ On ..."
+        // and "Rs.7,445.56 spent on your SBI Credit Card ending 9521 at AirbnbPaymentsInd on 10/12/26"
+        Pattern.compile("(?i)\\bspent\\b.{0,90}?\\bat\\s+([A-Za-z0-9@._\\-&' _]{2,35}?)(?=\\s+(?:on|at)\\b|[.,]|$)"),
+        // "INR 5000.00 deducted from HDFC Bank A/C No 6704 towards HDFC MUTUAL FUND UMRN: ..."
+        Pattern.compile("(?i)\\btowards\\s+([A-Za-z0-9@._\\-&' _]{2,35}?)(?=\\s+(?:umrn|ref|on|at)\\b|[.,]|$)"),
+        // "credited ... from VPA *7122@upi"
+        Pattern.compile("(?i)\\bfrom\\s+vpa\\s*[*xX]?\\s*([A-Za-z0-9@._\\-]+)"),
         // Same alert on one line: "Sent Rs.120.00 from HDFC Bank A/C *6704 to IDC KITCHEN on 12/12/26"
         Pattern.compile("(?i)\\bsent\\s+(?:inr|rs\\.?|₹)\\s*[0-9,.]+\\s+from\\s+[^\\n]{2,45}?\\s+to\\s+([A-Za-z0-9@._\\-&' ]{2,35}?)$PAYEE_TERMINATOR"),
         // ICICI debit alerts: "...debited for Rs 500.00 on 12-Oct-25; SWIGGY credited. UPI:123"

@@ -5,7 +5,7 @@ The fork is renamed and self-signed so it installs **alongside** the official Iv
 | | Official | This fork |
 |---|---|---|
 | Package | `com.ivy.wallet` | `com.davin.ivy` (`com.davin.ivy.debug` for debug) |
-| Display name | Ivy Wallet | Ivy Cards |
+| Display name | Ivy Wallet | Ivy Plus |
 | Signing | Ivy's release key | our `keystore/ivy-release.jks` |
 | Play Store | yes | no — sideload only (`RECEIVE_SMS` is a restricted permission) |
 
@@ -19,7 +19,7 @@ mkdir -p keystore
 keytool -genkeypair -v -keystore keystore/ivy-release.jks -alias ivy \
   -keyalg RSA -keysize 2048 -validity 10000 \
   -storepass '<password>' -keypass '<password>' \
-  -dname "CN=Ivy Cards, OU=Personal, O=Your Name, L=City, ST=State, C=IN"
+  -dname "CN=Ivy Plus, OU=Personal, O=Your Name, L=City, ST=State, C=IN"
 ```
 
 Then `keystore.properties` in the repo root (gitignored):
@@ -50,7 +50,7 @@ adb install app/build/outputs/apk/release/app-release.apk
   registered in Ivy's Firebase project, and crash reports should not go to a third party. The library
   dependencies stay so `feature:poll` still compiles; its Firestore screen will not load in this fork,
   and `sendToCrashlytics` degrades to a no-op log.
-- `resValue("string", "app_name", "Ivy Cards")`.
+- `resValue("string", "app_name", "Ivy Plus")`.
 - Release signing reads `keystore.properties`, falling back to the old `SIGNING_*` environment
   variables if the file is absent.
 

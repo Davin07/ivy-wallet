@@ -186,4 +186,83 @@ class FinancialParserTest {
         parsed.payee shouldBe "Idc Kitchen"
         parsed.accountNumber shouldBe "6704"
     }
+
+    @Test
+    fun `hdfc card spend with At merchant and card tail`() {
+        val sms = "Spent Rs.9452 On HDFC Bank Card 1408 At ..SHUBHASRI VENTUR_ On 2026-11-28:15:16:03." +
+            "Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 1408 to 7308080808"
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.DEBIT
+        parsed.amount shouldBe 945_200L
+        parsed.accountNumber shouldBe "1408"
+        parsed.payee shouldBe "Shubhasri Ventur"
+    }
+
+    @Test
+    fun `hdfc upi mandate block keeps the payee on the To line`() {
+        val sms = """
+            UPI Mandate:
+            Sent Rs.18000.00
+            from HDFC Bank A/c 6704
+            To INDmoney
+            25/11/26
+            Ref 123456789012
+            Not You? Call 18002586161/SMS BLOCK UPI to 7308080808
+        """.trimIndent()
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.DEBIT
+        parsed.amount shouldBe 1_800_000L
+        parsed.accountNumber shouldBe "6704"
+        parsed.payee shouldBe "Indmoney"
+        parsed.referenceId shouldBe "123456789012"
+    }
+
+    @Test
+    fun `hdfc payment alert uses the towards payee`() {
+        val sms = "PAYMENT ALERT! INR 5000.00 deducted from HDFC Bank A/C No 6704 towards " +
+            "HDFC MUTUAL FUND UMRN: 123456789012345678"
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.DEBIT
+        parsed.amount shouldBe 500_000L
+        parsed.accountNumber shouldBe "6704"
+        parsed.payee shouldBe "Hdfc Mutual Fund"
+    }
+
+    @Test
+    fun `hdfc credit alert with a masked VPA sender`() {
+        val sms = "Credit Alert! Rs.7500.00 credited to HDFC Bank A/c XX6704 on 10-12-26 " +
+            "from VPA *7122@upi (UPI 123456789012)"
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.CREDIT
+        parsed.amount shouldBe 750_000L
+        parsed.accountNumber shouldBe "6704"
+        parsed.payee shouldBe "7122@upi"
+    }
+
+    @Test
+    fun `sbi credit card spend ending digits`() {
+        val sms = "Rs.7,445.56 spent on your SBI Credit Card ending 9521 at AirbnbPaymentsInd on " +
+            "10/12/26. Trxn. not done by you? Report at https://sbicard.com/Dispute"
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.DEBIT
+        parsed.amount shouldBe 744_556L
+        parsed.accountNumber shouldBe "9521"
+        parsed.payee shouldBe "Airbnbpaymentsind"
+        parsed.accountType shouldBe "CREDIT_CARD"
+    }
 }
