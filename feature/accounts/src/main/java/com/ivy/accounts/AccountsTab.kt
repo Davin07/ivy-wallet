@@ -153,7 +153,7 @@ private fun BoxWithConstraintsScope.UI(
                 Spacer(Modifier.height(16.dp))
             }
         }
-        if (state.accountsData.any { it.account.isCreditCard }) {
+        if (state.accountsData.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(16.dp))
                 Row(
