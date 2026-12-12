@@ -22,12 +22,14 @@ object SmsTemplate {
 
     /** Words a parser rule can depend on; everything else is treated as content. */
     private val KEEP = setOf(
-        "a", "ac", "account", "amount", "amt", "and", "any", "as", "autopay", "avl", "avail",
+        "a", "ac", "account", "amex", "au", "axis", "bandhan", "bob", "c", "canara", "amount", "amt", "and", "any", "as", "autopay", "avl", "avail",
         "available", "bal", "balance", "bank", "bill", "block", "by", "card", "charged", "credit",
         "cr", "cust", "customer", "date", "debit", "debited", "deducted", "do", "due", "eur",
         "for", "from", "has", "if", "imps", "in", "inr", "info", "is", "lmt", "limit", "mandate",
         "monthly", "neft", "not", "of", "on", "org", "paid", "payment", "ref", "refno", "rs",
-        "rtgs", "sent", "spent", "standing", "the", "to", "towards", "trxn", "txn", "transaction",
+        "citibank", "citi", "dbs", "federal", "hdfc", "hdfcbk", "hsbc", "icici", "idfc",
+        "indusind", "jupiter", "kotak", "paytm", "pnb", "rbl", "sbi", "sbiinb", "standard",
+        "chartered", "union", "yes", "rtgs", "sent", "spent", "standing", "the", "to", "towards", "trxn", "txn", "transaction",
         "upi", "usd", "vpa", "was", "withdrawn", "you", "your",
     )
 
@@ -35,7 +37,7 @@ object SmsTemplate {
         """(?<url>https?://\S+)""" +
             """|(?<vpa>[A-Za-z0-9._\-]{2,}@[A-Za-z0-9.\-]{2,})""" +
             """|(?<num>\d+)""" +
-            """|(?<word>[A-Za-z][A-Za-z0-9._]*)""",
+            """|(?<word>[A-Za-z]+)""",
         RegexOption.IGNORE_CASE,
     )
 
