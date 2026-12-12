@@ -18,10 +18,13 @@ enum class CaptureDirection {
  * - [APPROVED]  became a real Ivy transaction, see [SmsCaptureEntity.transactionId]
  * - [DISCARDED] user rejected it; the template is learned as noise
  * - [DUPLICATE] already covered by another capture or an existing Ivy transaction
+ * - [REJECTED]  delivered but not bookable (OTP, promo, unparsed wording). Kept so the user
+ *   can see that the app did receive the SMS, and why it was not used.
  */
 enum class CaptureStatus {
     PENDING,
     APPROVED,
     DISCARDED,
     DUPLICATE,
+    REJECTED,
 }

@@ -1,7 +1,9 @@
 package com.ivy.capture.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ivy.capture.engine.CaptureDiagnostics
 import com.ivy.capture.engine.CaptureNotifier
 import com.ivy.capture.engine.CaptureProcessor
 import com.ivy.data.db.dao.read.CaptureDao
@@ -12,6 +14,7 @@ import com.ivy.data.repository.AccountRepository
 import com.ivy.navigation.CaptureRulesScreen
 import com.ivy.navigation.Navigation
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +26,11 @@ import javax.inject.Inject
 
 data class CaptureUiState(
     val captures: List<SmsCaptureEntity> = emptyList(),
+    /** Delivered but not bookable; shown so a silent rejection is still visible. */
+    val notCaptured: List<SmsCaptureEntity> = emptyList(),
     val accounts: List<Account> = emptyList(),
     val busy: Boolean = false,
+    val diagnostics: CaptureDiagnostics.Snapshot = CaptureDiagnostics.Snapshot(),
 )
 
 @HiltViewModel
@@ -34,17 +40,27 @@ class CaptureViewModel @Inject constructor(
     private val processor: CaptureProcessor,
     private val notifier: CaptureNotifier,
     private val navigation: Navigation,
+    @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     private val accounts = MutableStateFlow<List<Account>>(emptyList())
     private val busy = MutableStateFlow(false)
+    private val diagnostics = MutableStateFlow(CaptureDiagnostics.snapshot(context))
 
     val state: StateFlow<CaptureUiState> = combine(
         captureDao.observeByStatus(CaptureStatus.PENDING),
+        captureDao.observeByStatus(CaptureStatus.REJECTED),
         accounts,
         busy,
-    ) { pending, accountList, isBusy ->
-        CaptureUiState(captures = pending, accounts = accountList, busy = isBusy)
+        diagnostics,
+    ) { pending, rejected, accountList, isBusy, diag ->
+        CaptureUiState(
+            captures = pending,
+            notCaptured = rejected,
+            accounts = accountList,
+            busy = isBusy,
+            diagnostics = diag,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -73,6 +89,10 @@ class CaptureViewModel @Inject constructor(
             refreshNotification()
             busy.value = false
         }
+    }
+
+    fun refreshDiagnostics() {
+        diagnostics.value = CaptureDiagnostics.snapshot(context)
     }
 
     fun openRules() {

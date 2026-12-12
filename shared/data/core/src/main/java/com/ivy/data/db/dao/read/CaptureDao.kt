@@ -32,6 +32,19 @@ interface CaptureDao {
     @Query("SELECT COUNT(*) FROM sms_captures WHERE status = :status")
     suspend fun countByStatus(status: CaptureStatus): Int
 
+    /** Rejected messages are diagnostics, not history: keep a short tail of them. */
+    @Query(
+        """
+        DELETE FROM sms_captures
+        WHERE status = 'REJECTED'
+          AND id NOT IN (
+              SELECT id FROM sms_captures WHERE status = 'REJECTED'
+              ORDER BY receivedAt DESC LIMIT 30
+          )
+        """
+    )
+    suspend fun pruneRejected()
+
     /** Used to collapse a re-delivered SMS that produced a different fingerprint. */
     @Query(
         """

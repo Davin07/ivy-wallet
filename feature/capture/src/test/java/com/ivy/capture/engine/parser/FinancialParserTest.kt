@@ -131,4 +131,59 @@ class FinancialParserTest {
 
         parsed.isFinancial shouldBe false
     }
+
+    @Test
+    fun `hdfc upi multiline block is parsed with the merchant on the To line`() {
+        val sms = """
+            Sent Rs.120.00
+            From HDFC Bank A/C *6704
+            To IDC KITCHEN
+            On 12/12/26
+            Ref 243618103812
+            Not You?
+            Call 18002586161/SMS BLOCK UPI to 7308080808
+        """.trimIndent()
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.DEBIT
+        parsed.amount shouldBe 12_000L
+        parsed.accountNumber shouldBe "6704"
+        parsed.bankName shouldBe "HDFC Bank"
+        parsed.payee shouldBe "Idc Kitchen"
+        parsed.referenceId shouldBe "243618103812"
+        parsed.isTransfer shouldBe false
+    }
+
+    @Test
+    fun `hdfc upi multiline credit takes the sender from the From line`() {
+        val sms = """
+            Received Rs.345.00
+            From RAHUL SHARMA
+            On 12/12/26
+            Ref 243618103813
+            Not You?
+            Call 18002586161/SMS BLOCK UPI to 7308080808
+        """.trimIndent()
+
+        val parsed = parse(sms)
+
+        parsed.isFinancial shouldBe true
+        parsed.type shouldBe CaptureDirection.CREDIT
+        parsed.amount shouldBe 34_500L
+        parsed.payee shouldBe "Rahul Sharma"
+    }
+
+    @Test
+    fun `hdfc upi single line variant keeps the merchant`() {
+        val parsed = parse(
+            "Sent Rs.120.00 from HDFC Bank A/C *6704 to IDC KITCHEN on 12/12/26 Ref 243618103812"
+        )
+
+        parsed.isFinancial shouldBe true
+        parsed.amount shouldBe 12_000L
+        parsed.payee shouldBe "Idc Kitchen"
+        parsed.accountNumber shouldBe "6704"
+    }
 }

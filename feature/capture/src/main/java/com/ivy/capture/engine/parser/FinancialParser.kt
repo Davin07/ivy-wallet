@@ -181,7 +181,16 @@ object FinancialParser {
         "(?i)\\b(?:atm\\s*(?:wdl|withdrawal|cash|txn)|cash\\s+withdrawal\\s+at\\s+atm|withdrawn\\s+(?:at|from)\\s+atm|nfs\\s*(?:cash|wdl))\\b"
     )
 
+    /**
+     * HDFC UPI alerts write one field per line:
+     * "Sent Rs.120.00 / From HDFC Bank A/C *6704 / To IDC KITCHEN / On 12/12/26".
+     */
+    private val MULTILINE_TO_PAYEE = Pattern.compile("(?im)^\\s*to\\s+([A-Za-z0-9@._\\-&' ]{2,35}?)\\s*$")
+    private val MULTILINE_FROM_PAYEE = Pattern.compile("(?im)^\\s*from\\s+([A-Za-z0-9@._\\-&' ]{2,35}?)\\s*$")
+
     private val PAYEE_PATTERNS = listOf(
+        // Same alert on one line: "Sent Rs.120.00 from HDFC Bank A/C *6704 to IDC KITCHEN on 12/12/26"
+        Pattern.compile("(?i)\\bsent\\s+(?:inr|rs\\.?|₹)\\s*[0-9,.]+\\s+from\\s+[^\\n]{2,45}?\\s+to\\s+([A-Za-z0-9@._\\-&' ]{2,35}?)$PAYEE_TERMINATOR"),
         // ICICI debit alerts: "...debited for Rs 500.00 on 12-Oct-25; SWIGGY credited. UPI:123"
         Pattern.compile("(?i);\\s*([A-Za-z0-9@._\\-&'\\s]{2,35}?)\\s+credited\\b"),
         // "Info: UPI-529012345678-MAIN CANTEEN": skip the channel + reference, keep the merchant
@@ -210,6 +219,8 @@ object FinancialParser {
     )
 
     private val REF_ID_PATTERNS = listOf(
+        // "Ref 243618103812" / "Reference No: 2436..." — the separator keeps "refund" out.
+        Pattern.compile("(?i)\\bref(?:erence)?(?:\\s*(?:no\\.?|id|number))?[\\s:#-]+([A-Za-z0-9]{6,})"),
         Pattern.compile("(?i)(?:upi ref(?: no)?|ref no|rrn|txn id|transaction id|umrn)[:\\s.]*([0-9a-zA-Z]{9,})"),
         Pattern.compile("(?i)UPI/(?:[A-Za-z0-9]+/)*?([0-9]{10,14})"),
         Pattern.compile("(?i)\\b(?=[a-zA-Z]*\\d)[a-zA-Z0-9]{9,}\\b")
@@ -468,6 +479,23 @@ object FinancialParser {
 
     private fun extractPayee(text: String, title: String?, type: CaptureDirection): String? {
         if (type == CaptureDirection.DEBIT && ATM_PATTERN.matcher(text).find()) return "ATM Withdrawal"
+
+        // One-field-per-line alerts: take the merchant/sender line, but never the account line.
+        val blockPattern = when (type) {
+            CaptureDirection.DEBIT -> MULTILINE_TO_PAYEE
+            CaptureDirection.CREDIT -> MULTILINE_FROM_PAYEE
+        }
+        val blockMatcher = blockPattern.matcher(text)
+        if (blockMatcher.find()) {
+            blockMatcher.group(1)?.trim()
+                ?.takeIf { candidate ->
+                    candidate.length > 1 &&
+                        !candidate.contains("bank", ignoreCase = true) &&
+                        !isIgnored(candidate)
+                }
+                ?.let { return it }
+        }
+
         for (pattern in PAYEE_PATTERNS) {
             val matcher = pattern.matcher(text)
             while (matcher.find()) {

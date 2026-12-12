@@ -30,6 +30,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (!SenderFilter.isAllowedSmsSender(sender)) return
 
         Timber.d("SMS capture enqueued from %s", SenderFilter.normalizeSenderKey(sender))
+        CaptureDiagnostics.recordSeen(context, sender, receivedAt)
         CaptureWorker.enqueue(context, sender, body, receivedAt)
     }
 }

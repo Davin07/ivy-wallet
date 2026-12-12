@@ -26,6 +26,7 @@ import com.ivy.data.model.primitive.PositiveDouble
 import com.ivy.data.repository.AccountRepository
 import com.ivy.data.repository.TransactionRepository
 import com.ivy.widget.balance.WalletBalanceWidgetReceiver
+import timber.log.Timber
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -82,16 +83,24 @@ class CaptureProcessor @Inject constructor(
         }
 
         learner.load()
-        val parsed = FinancialParser.parse(
-            rawText = body,
-            title = sender,
-            source = source,
-            learner = learner,
-        )
+        val parsed = try {
+            FinancialParser.parse(
+                rawText = body,
+                title = sender,
+                source = source,
+                learner = learner,
+            )
+        } catch (e: Exception) {
+            Timber.e(e, "SMS parser threw")
+            storeRejected(sender, senderKey, body, receivedAt, fingerprint, "Parser error: ${e.message}")
+            return CaptureOutcome.Rejected("Parser error")
+        }
         val direction = parsed.type
         val amountPaise = parsed.amount
         if (!parsed.isFinancial || direction == null || amountPaise == null || amountPaise <= 0L) {
-            return CaptureOutcome.Rejected(parsed.rejectReason ?: "Unparsed alert")
+            val reason = parsed.rejectReason ?: "Unparsed alert"
+            storeRejected(sender, senderKey, body, receivedAt, fingerprint, reason)
+            return CaptureOutcome.Rejected(reason)
         }
         if (parsed.referenceId?.let { captureDao.findByReferenceId(it) } != null) {
             return CaptureOutcome.Duplicate
@@ -228,6 +237,36 @@ class CaptureProcessor @Inject constructor(
     }
 
     suspend fun countPending(): Int = captureDao.countByStatus(CaptureStatus.PENDING)
+
+    /**
+     * Records a message the parser would not book, so the user can see the app did receive it
+     * and why it was ignored. The body is kept: only bank-ish senders reach this point, and the
+     * original message is still in the inbox anyway.
+     */
+    private suspend fun storeRejected(
+        sender: String,
+        senderKey: String,
+        body: String,
+        receivedAt: Instant,
+        fingerprint: String,
+        reason: String,
+    ) {
+        runCatching {
+            writeCaptureDao.save(
+                SmsCaptureEntity(
+                    sender = sender,
+                    senderKey = senderKey,
+                    body = body,
+                    receivedAt = receivedAt,
+                    fingerprint = fingerprint,
+                    status = CaptureStatus.REJECTED,
+                    rejectReason = reason,
+                    resolvedAt = Instant.now(),
+                )
+            )
+            captureDao.pruneRejected()
+        }.onFailure { Timber.e(it, "Could not store rejected SMS capture") }
+    }
 
     private suspend fun findExistingTransaction(
         accountId: UUID,

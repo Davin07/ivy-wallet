@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,12 +45,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.ivy.capture.engine.CaptureDiagnostics
 import com.ivy.data.db.entity.SmsCaptureEntity
 import com.ivy.data.model.Account
 import com.ivy.data.model.capture.CaptureDirection
 import com.ivy.design.system.colors.IvyColors
 import com.ivy.navigation.screenScopedViewModel
 import com.ivy.ui.component.BackButton
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -59,6 +62,7 @@ import java.util.UUID
 fun CaptureReviewScreen() {
     val viewModel: CaptureViewModel = screenScopedViewModel()
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(Unit) { viewModel.refreshDiagnostics() }
 
     CaptureReviewUi(
         state = state,
@@ -119,9 +123,75 @@ private fun CaptureReviewUi(
                     onDiscard = onDiscard,
                 )
             }
+
+            if (state.notCaptured.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Not captured",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                items(state.notCaptured.take(5), key = { "rejected-${it.id}" }) { capture ->
+                    NotCapturedRow(capture)
+                }
+            }
+
+            item { DeliveryNote(state.diagnostics) }
         }
     }
 }
+
+/** A message the app received but did not turn into a capture. Shown so rejection is never silent. */
+@Composable
+private fun NotCapturedRow(capture: SmsCaptureEntity) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "${capture.senderKey} · ${formatTime(capture)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = plainReason(capture.rejectReason),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+    }
+}
+
+@Composable
+private fun DeliveryNote(diagnostics: CaptureDiagnostics.Snapshot) {
+    val seen = diagnostics.lastSeenAt
+    val processed = diagnostics.lastProcessedAt
+    val text = when {
+        seen == null ->
+            "No bank SMS received yet. If alerts still don't show up, the system is not delivering them to this app."
+        processed == null || processed < seen ->
+            "Last bank SMS seen ${formatMillis(seen)} from ${diagnostics.lastSeenSender}, but it was not processed."
+        else ->
+            "Last bank SMS seen ${formatMillis(seen)} from ${diagnostics.lastSeenSender}."
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+private fun plainReason(reason: String?): String = when {
+    reason == null -> "Not recognised as a payment"
+    reason.startsWith("Matched reject pattern") -> "Looks like an OTP, a failed payment or a reminder"
+    reason.startsWith("No financial keywords") -> "Not a payment alert"
+    reason.startsWith("No monetary amount") -> "No amount found in the message"
+    reason.startsWith("Matched SMS promo") -> "Looks like a promotion"
+    reason.startsWith("Parser error") -> "Could not read this message"
+    else -> reason
+}
+
+private fun formatMillis(millis: Long): String =
+    TIME_FORMATTER.format(Instant.ofEpochMilli(millis))
 
 @Composable
 private fun EmptyNote(text: String) {

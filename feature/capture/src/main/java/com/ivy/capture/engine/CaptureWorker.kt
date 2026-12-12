@@ -2,18 +2,17 @@ package com.ivy.capture.engine
 
 import android.content.Context
 import androidx.hilt.work.HiltWorker
-import androidx.work.BackoffPolicy
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
 import java.time.Instant
-import java.util.concurrent.TimeUnit
 
 /**
  * Parses and stores one captured alert outside the broadcast receiver and outside its ~10s budget.
@@ -28,6 +27,7 @@ class CaptureWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        CaptureDiagnostics.recordProcessed(applicationContext)
         val sender = inputData.getString(KEY_SENDER).orEmpty()
         val body = inputData.getString(KEY_BODY).orEmpty()
         val receivedAt = Instant.ofEpochMilli(
@@ -77,9 +77,11 @@ class CaptureWorker @AssistedInject constructor(
                 .putLong(KEY_RECEIVED_AT, receivedAt)
                 .build()
 
+            // Expedited: the job must run while the message is still fresh, even in Doze.
+            // Falls back to a normal job when the expedited quota is spent.
             val request = OneTimeWorkRequestBuilder<CaptureWorker>()
                 .setInputData(data)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
 
             // Identical deliveries collapse into one work item.
