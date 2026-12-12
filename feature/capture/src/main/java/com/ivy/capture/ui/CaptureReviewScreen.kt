@@ -2,6 +2,7 @@ package com.ivy.capture.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -126,12 +128,16 @@ private fun CaptureReviewUi(
 
             if (state.notCaptured.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Not captured",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Not captured",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        ShareNotCapturedButton(state.notCaptured)
+                    }
                 }
                 items(state.notCaptured.take(5), key = { "rejected-${it.id}" }) { capture ->
                     NotCapturedRow(capture)
@@ -140,6 +146,33 @@ private fun CaptureReviewUi(
 
             item { DeliveryNote(state.diagnostics) }
         }
+    }
+}
+
+/**
+ * Sends every missed message out in one tap, so a format we don't parse yet can be
+ * handed back for a fix without searching the phone's inbox by hand.
+ */
+@Composable
+private fun ShareNotCapturedButton(captures: List<SmsCaptureEntity>) {
+    val context = LocalContext.current
+    TextButton(
+        onClick = {
+            val text = captures
+                .take(60)
+                .joinToString(separator = "\n\n") { capture ->
+                    "${capture.senderKey} (${plainReason(capture.rejectReason)}):\n${capture.body}"
+                }
+                .take(40_000)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Ivy Plus — messages not captured")
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share missed messages"))
+        }
+    ) {
+        Text("Share all")
     }
 }
 
