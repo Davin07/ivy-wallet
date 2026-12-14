@@ -22,14 +22,14 @@ BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
 AAPT="$BUILD_TOOLS/aapt"
 APKSIGNER="$BUILD_TOOLS/apksigner"
 
-"$AAPT" dump permissions "$APK" | grep -q "android.permission.RECEIVE_SMS" \
+"$AAPT" dump permissions "$APK" | grep "android.permission.RECEIVE_SMS" > /dev/null \
     || { echo "RECEIVE_SMS missing from the manifest" >&2; exit 1; }
 
 "$AAPT" dump xmltree "$APK" AndroidManifest.xml \
-    | grep -q "com.ivy.capture.engine.SmsReceiver" \
+    | grep "com.ivy.capture.engine.SmsReceiver" > /dev/null \
     || { echo "SmsReceiver missing from the manifest" >&2; exit 1; }
 
-"$APKSIGNER" verify --print-certs "$APK" | grep -q "CN=Ivy Plus" \
+"$APKSIGNER" verify --print-certs "$APK" | grep "CN=Ivy Plus" > /dev/null \
     || { echo "APK is not signed with the Ivy Plus key" >&2; exit 1; }
 
 du -h "$APK"

@@ -253,7 +253,10 @@ private fun CaptureHealthCard(
             HealthRow(
                 label = "Last SMS seen",
                 value = seen?.let {
-                    "${formatMillis(it)} · ${diagnostics.lastSeenSender ?: "unknown sender"}"
+                    val sender = diagnostics.lastSeenRawSender
+                        ?: diagnostics.lastSeenSender
+                        ?: "unknown sender"
+                    "${formatMillis(it)} · $sender"
                 } ?: "Never",
             )
             HealthRow(
