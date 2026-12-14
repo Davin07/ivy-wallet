@@ -53,5 +53,6 @@ class CaptureProcessorTest {
         coVerify(exactly = 1) { writeCaptureDao.save(capture(saved)) }
         saved.captured.status shouldBe CaptureStatus.REJECTED
         saved.captured.rejectReason.orEmpty() shouldStartWith "Sender filtered"
+        Unit
     }
 }
