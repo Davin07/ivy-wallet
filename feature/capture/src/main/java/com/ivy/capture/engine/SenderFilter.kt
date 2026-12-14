@@ -18,12 +18,20 @@ object SenderFilter {
     private val DLT_PREFIX = Regex("""^[A-Z]{2}-|-[A-Z]$""")
     private val NON_KEY_CHARS = Regex("""[^A-Z0-9._]""")
 
-    fun isAllowedSmsSender(sender: String?): Boolean {
+    fun isAllowedSmsSender(sender: String?): Boolean = filterReason(sender) == null
+
+    /**
+     * Why this sender is not a bank id, or null when it is accepted. Kept next to the check so
+     * the reason a message was set aside is never guessed at the call site.
+     */
+    fun filterReason(sender: String?): String? {
         val s = sender?.trim().orEmpty()
-        if (s.isEmpty()) return false
-        if (PHONE_NUMBER.matches(s)) return false
-        if (PROMOTIONAL_SUFFIX.containsMatchIn(s)) return false
-        return true
+        return when {
+            s.isEmpty() -> "Sender missing"
+            PHONE_NUMBER.matches(s) -> "Sender is a phone number"
+            PROMOTIONAL_SUFFIX.containsMatchIn(s) -> "Sender is a promotional header"
+            else -> null
+        }
     }
 
     /**

@@ -57,7 +57,15 @@ class CaptureWorker @AssistedInject constructor(
             Result.success()
         } catch (e: Exception) {
             Timber.e(e, "SMS capture failed (attempt %d)", runAttemptCount)
-            if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+            if (runAttemptCount < MAX_ATTEMPTS) {
+                Result.retry()
+            } else {
+                CaptureDiagnostics.recordProcessingFailure(
+                    applicationContext,
+                    "${e.javaClass.simpleName}: ${e.message.orEmpty()}",
+                )
+                Result.failure()
+            }
         }
     }
 

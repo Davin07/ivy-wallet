@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,11 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.ivy.capture.engine.CaptureDiagnostics
 import com.ivy.capture.engine.SmsTemplate
 import com.ivy.data.db.entity.SmsCaptureEntity
@@ -65,7 +69,16 @@ import java.util.UUID
 fun CaptureReviewScreen() {
     val viewModel: CaptureViewModel = screenScopedViewModel()
     val state by viewModel.state.collectAsState()
-    LaunchedEffect(Unit) { viewModel.refreshDiagnostics() }
+    // A message can arrive while the screen is in the back stack; re-read on every return so
+    // "last seen" is never stale.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshDiagnostics()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     CaptureReviewUi(
         state = state,
@@ -73,6 +86,7 @@ fun CaptureReviewScreen() {
         onDiscard = viewModel::discard,
         onOpenRules = viewModel::openRules,
         onBack = viewModel::back,
+        onRefreshDiagnostics = viewModel::refreshDiagnostics,
     )
 }
 
@@ -84,6 +98,7 @@ private fun CaptureReviewUi(
     onDiscard: (UUID) -> Unit,
     onOpenRules: () -> Unit,
     onBack: () -> Unit,
+    onRefreshDiagnostics: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -145,7 +160,7 @@ private fun CaptureReviewUi(
                 }
             }
 
-            item { DeliveryNote(state.diagnostics) }
+            item { CaptureHealthCard(state.diagnostics, onRefreshDiagnostics) }
         }
     }
 }
@@ -202,25 +217,131 @@ private fun NotCapturedRow(capture: SmsCaptureEntity) {
     }
 }
 
+/**
+ * Answers "did the message reach the app, and if not, where did it stop?" in one place:
+ * access, delivery, queueing, processing. Every row is a fact the app recorded itself, so a
+ * silent capture pipeline becomes a visible one.
+ */
 @Composable
-private fun DeliveryNote(diagnostics: CaptureDiagnostics.Snapshot) {
+private fun CaptureHealthCard(
+    diagnostics: CaptureDiagnostics.Snapshot,
+    onRefresh: () -> Unit,
+) {
+    val granted by rememberSmsPermissionGranted()
     val seen = diagnostics.lastSeenAt
     val processed = diagnostics.lastProcessedAt
-    val text = when {
-        seen == null ->
-            "No bank SMS received yet. If alerts still don't show up, the system is not delivering them to this app."
-        processed == null || processed < seen ->
-            "Last bank SMS seen ${formatMillis(seen)} from ${diagnostics.lastSeenSender}, but it was not processed."
-        else ->
-            "Last bank SMS seen ${formatMillis(seen)} from ${diagnostics.lastSeenSender}."
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Capture health",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onRefresh) {
+                    Text("Check now")
+                }
+            }
+
+            HealthRow(
+                label = "SMS access",
+                value = if (granted) "Granted" else "Not granted",
+                highlight = !granted,
+            )
+            HealthRow(
+                label = "Last SMS seen",
+                value = seen?.let {
+                    "${formatMillis(it)} · ${diagnostics.lastSeenSender ?: "unknown sender"}"
+                } ?: "Never",
+            )
+            HealthRow(
+                label = "Last processed",
+                value = processed?.let(::formatMillis) ?: "Never",
+            )
+
+            val warnings = buildList {
+                if (!granted) {
+                    add("Android is not delivering messages to this app. Allow SMS access above.")
+                }
+                if (diagnostics.unreadableDeliveries > 0) {
+                    add(
+                        "${diagnostics.unreadableDeliveries} message(s) arrived without a readable " +
+                            "body. Grant SMS access again.",
+                    )
+                }
+                diagnostics.enqueueError?.let { add("Could not queue a message: $it") }
+                diagnostics.processingError?.let { add("Processing failed: $it") }
+                if (granted && seen != null && (processed == null || processed < seen)) {
+                    add(
+                        "A message was received but never processed. If this survives a restart, " +
+                            "the background job is being blocked.",
+                    )
+                }
+            }
+            warnings.forEach { warning ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Parsing happens on this device. Nothing is uploaded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.outline,
-        modifier = Modifier.padding(top = 8.dp),
-    )
 }
+
+@Composable
+private fun HealthRow(label: String, value: String, highlight: Boolean = false) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline,
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (highlight) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Permission state that survives returning from the system settings screen. */
+@Composable
+private fun rememberSmsPermissionGranted() =
+    LocalContext.current.let { context ->
+        val granted = remember { mutableStateOf(context.hasSmsPermission()) }
+        val owner = LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    granted.value = context.hasSmsPermission()
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+        granted
+    }
 
 private fun plainReason(reason: String?): String = when {
     reason == null -> "Not recognised as a payment"
@@ -248,13 +369,12 @@ private fun EmptyNote(text: String) {
 
 @Composable
 private fun SmsPermissionCard() {
-    val context = LocalContext.current
-    var granted by remember { mutableStateOf(context.hasSmsPermission()) }
+    val grantedState = rememberSmsPermissionGranted()
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) { granted = it }
+    ) { grantedState.value = it }
 
-    if (granted) return
+    if (grantedState.value) return
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
