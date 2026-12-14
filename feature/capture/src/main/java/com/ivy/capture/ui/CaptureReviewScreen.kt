@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -227,6 +229,7 @@ private fun CaptureHealthCard(
     diagnostics: CaptureDiagnostics.Snapshot,
     onRefresh: () -> Unit,
 ) {
+    val context = LocalContext.current
     val granted by rememberSmsPermissionGranted()
     val seen = diagnostics.lastSeenAt
     val processed = diagnostics.lastProcessedAt
@@ -250,6 +253,11 @@ private fun CaptureHealthCard(
                 value = if (granted) "Granted" else "Not granted",
                 highlight = !granted,
             )
+            if (!granted) {
+                TextButton(onClick = { context.openAppSettings() }) {
+                    Text("Open app settings")
+                }
+            }
             HealthRow(
                 label = "Last SMS seen",
                 value = seen?.let {
@@ -372,6 +380,7 @@ private fun EmptyNote(text: String) {
 
 @Composable
 private fun SmsPermissionCard() {
+    val context = LocalContext.current
     val grantedState = rememberSmsPermissionGranted()
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -401,6 +410,12 @@ private fun SmsPermissionCard() {
                 onClick = { launcher.launch(Manifest.permission.RECEIVE_SMS) },
             ) {
                 Text("Allow SMS access")
+            }
+            TextButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { context.openAppSettings() },
+            ) {
+                Text("Blocked it before? Open app settings")
             }
         }
     }
@@ -591,6 +606,19 @@ private fun AutoApproveRow(
 private fun Context.hasSmsPermission(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) ==
         PackageManager.PERMISSION_GRANTED
+
+/**
+ * The system dialog stops appearing once the user denies twice, and "Allow restricted settings"
+ * is also a screen deeper in here. Sending them to the app's own page is the only way out.
+ */
+private fun Context.openAppSettings() {
+    startActivity(
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
 
 private fun formatAmount(capture: SmsCaptureEntity, currency: String): String {
     val paise = capture.amountPaise ?: return "?"
