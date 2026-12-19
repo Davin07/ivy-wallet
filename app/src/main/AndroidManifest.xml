@@ -60,12 +60,14 @@
             tools:node="remove" />
 
         <!-- SMS_RECEIVED is broadcast by the telephony process, not by our app: the receiver must
-             be exported to receive it. BROADCAST_SMS keeps other apps from spoofing deliveries. -->
+             be exported to receive it. BROADCAST_SMS keeps other apps from spoofing deliveries.
+             No priority: SMS_RECEIVED is an ordered broadcast, and any priority above the default
+             messaging app holds its delivery behind this receiver's dispatch. -->
         <receiver
             android:name="com.ivy.capture.engine.SmsReceiver"
             android:exported="true"
             android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
+            <intent-filter>
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>

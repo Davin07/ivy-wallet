@@ -3,11 +3,13 @@ package com.ivy.capture.engine
 import android.content.Context
 
 /**
- * Last-delivery markers, written synchronously from the receiver and the worker.
+ * Last-delivery markers, written from the receiver and the worker.
  *
  * They answer the only three questions a silent capture pipeline leaves open: did the SMS reach
  * the app at all, did the app manage to queue it, and did the processing job ever run.
  *
+ * Writes use [android.content.SharedPreferences.Editor.apply] so the broadcast receiver never
+ * blocks on a disk fsync while later receivers of the ordered SMS broadcast wait their turn.
  * Only timestamps, a sender key and a short error are stored — never a message body.
  */
 object CaptureDiagnostics {
@@ -44,7 +46,7 @@ object CaptureDiagnostics {
             // A fresh delivery means the previous queueing failure was not persistent.
             .remove(KEY_ENQUEUE_ERROR)
             .remove(KEY_ENQUEUE_ERROR_AT)
-            .commit()
+            .apply()
     }
 
     /** A broadcast arrived but carried no readable body. */
@@ -53,7 +55,7 @@ object CaptureDiagnostics {
         prefs.edit()
             .putInt(KEY_UNREADABLE, prefs.getInt(KEY_UNREADABLE, 0) + 1)
             .putLong(KEY_SEEN_AT, System.currentTimeMillis())
-            .commit()
+            .apply()
     }
 
     /** WorkManager refused the request — nothing will ever process this message. */
@@ -61,7 +63,7 @@ object CaptureDiagnostics {
         prefs(context).edit()
             .putString(KEY_ENQUEUE_ERROR, "${error.javaClass.simpleName}: ${error.message.orEmpty()}".take(200))
             .putLong(KEY_ENQUEUE_ERROR_AT, System.currentTimeMillis())
-            .commit()
+            .apply()
     }
 
     /** Called at the start of the worker, before parsing can fail. */
@@ -69,14 +71,14 @@ object CaptureDiagnostics {
         prefs(context).edit()
             .putLong(KEY_PROCESSED_AT, System.currentTimeMillis())
             .remove(KEY_PROCESSING_ERROR)
-            .commit()
+            .apply()
     }
 
     /** The worker gave up: the message is lost unless the user acts. */
     fun recordProcessingFailure(context: Context, reason: String) {
         prefs(context).edit()
             .putString(KEY_PROCESSING_ERROR, reason.take(200))
-            .commit()
+            .apply()
     }
 
     fun snapshot(context: Context): Snapshot {

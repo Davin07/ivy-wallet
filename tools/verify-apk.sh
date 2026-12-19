@@ -59,6 +59,11 @@ printf '%s\n' "$RECEIVER_BLOCK" | grep -q "android:permission.*android.permissio
 printf '%s\n' "$RECEIVER_BLOCK" | grep -q "android.provider.Telephony.SMS_RECEIVED" \
     || { echo "SmsReceiver is missing the SMS_RECEIVED intent filter" >&2; exit 1; }
 
+if printf '%s\n' "$RECEIVER_BLOCK" | grep -q "android:priority"; then
+    echo "SmsReceiver declares a priority; an ordered SMS_RECEIVED broadcast would hold the default SMS app behind it" >&2
+    exit 1
+fi
+
 "$APKSIGNER" verify --print-certs "$APK" | grep "CN=Ivy Plus" > /dev/null \
     || { echo "APK is not signed with the Ivy Plus key" >&2; exit 1; }
 
