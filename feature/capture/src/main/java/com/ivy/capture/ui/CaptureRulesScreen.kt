@@ -1,12 +1,12 @@
 package com.ivy.capture.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,14 +17,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.ivy.data.db.entity.CaptureRuleEntity
 import com.ivy.data.model.Account
 import com.ivy.navigation.screenScopedViewModel
-import com.ivy.ui.component.BackButton
 import java.util.UUID
 
 @Composable
@@ -52,44 +49,66 @@ fun CaptureRulesScreen() {
         onAutoApproveChange = viewModel::setAutoApprove,
         onReassign = viewModel::reassign,
         onDelete = viewModel::delete,
+        onResetDiscards = viewModel::resetDiscards,
         onBack = viewModel::back,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CaptureRulesUi(
     state: CaptureRulesUiState,
     onAutoApproveChange: (CaptureRuleEntity, Boolean) -> Unit,
     onReassign: (CaptureRuleEntity, UUID) -> Unit,
     onDelete: (CaptureRuleEntity) -> Unit,
+    onResetDiscards: () -> Unit,
     onBack: () -> Unit,
 ) {
     var editingRule by remember { mutableStateOf<CaptureRuleEntity?>(null) }
     var deletingRule by remember { mutableStateOf<CaptureRuleEntity?>(null) }
 
     Scaffold(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = { BackButton(onClick = onBack) },
-                title = { Text("SMS rules") },
+            CaptureTopAppBar(
+                title = "SMS rules",
+                onBack = onBack,
             )
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier =
+                Modifier
+                    .padding(padding)
+                    .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text(
-                    text = "Each rule books alerts from one bank sender to an account. " +
-                        "Change the account, or turn auto-approve off, any time.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline,
-                )
+                Column {
+                    Text(
+                        text =
+                            "Each rule books alerts from one bank sender to an account. " +
+                                "Change the account, or turn auto-approve off, any time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                    TextButton(
+                        onClick = onResetDiscards,
+                        enabled = !state.busy,
+                    ) {
+                        Text("Unblock discarded templates")
+                    }
+                    Text(
+                        text = "If real alerts stopped appearing after you discarded a similar message, " +
+                            "this clears those learned discards. Approvals are kept.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
 
             if (state.rows.isEmpty()) {
@@ -136,7 +155,7 @@ private fun CaptureRulesUi(
             text = {
                 Text(
                     "Alerts from ${rule.senderKey} will be reviewed manually again. " +
-                        "Nothing already booked is changed."
+                        "Nothing already booked is changed.",
                 )
             },
             confirmButton = {
@@ -144,7 +163,7 @@ private fun CaptureRulesUi(
                     onClick = {
                         onDelete(rule)
                         deletingRule = null
-                    }
+                    },
                 ) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
@@ -168,7 +187,11 @@ private fun RuleCard(
 ) {
     val rule = row.rule
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CaptureCardShape,
+        colors = captureCardColors(),
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -176,16 +199,18 @@ private fun RuleCard(
             ) {
                 Text(
                     text = rule.senderKey,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (rule.accountTail.isBlank()) {
-                        "Any account"
-                    } else {
-                        "A/c ••${rule.accountTail}"
-                    },
+                    text =
+                        if (rule.accountTail.isBlank()) {
+                            "Any account"
+                        } else {
+                            "A/c ••${rule.accountTail}"
+                        },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.outline,
                 )
@@ -206,13 +231,15 @@ private fun RuleCard(
                     Text(
                         text = "Auto-approve",
                         style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (rule.approvedCount == 1) {
-                            "Approved 1 time"
-                        } else {
-                            "Approved ${rule.approvedCount} times"
-                        },
+                        text =
+                            if (rule.approvedCount == 1) {
+                                "Approved 1 time"
+                            } else {
+                                "Approved ${rule.approvedCount} times"
+                            },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline,
                     )
@@ -259,14 +286,15 @@ private fun AccountPickerDialog(
                 }
                 accounts.forEach { account ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .selectable(
-                                selected = account.id.value == selectedAccountId,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(account.id.value) },
-                            ),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .selectable(
+                                    selected = account.id.value == selectedAccountId,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelect(account.id.value) },
+                                ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(

@@ -34,77 +34,104 @@ data class CaptureUiState(
 )
 
 @HiltViewModel
-class CaptureViewModel @Inject constructor(
-    private val captureDao: CaptureDao,
-    private val accountRepository: AccountRepository,
-    private val processor: CaptureProcessor,
-    private val notifier: CaptureNotifier,
-    private val navigation: Navigation,
-    @ApplicationContext private val context: Context,
-) : ViewModel() {
+class CaptureViewModel
+    @Inject
+    constructor(
+        private val captureDao: CaptureDao,
+        private val accountRepository: AccountRepository,
+        private val processor: CaptureProcessor,
+        private val notifier: CaptureNotifier,
+        private val navigation: Navigation,
+        @ApplicationContext private val context: Context,
+    ) : ViewModel() {
+        private val accounts = MutableStateFlow<List<Account>>(emptyList())
+        private val busy = MutableStateFlow(false)
+        private val diagnostics = MutableStateFlow(CaptureDiagnostics.snapshot(context))
 
-    private val accounts = MutableStateFlow<List<Account>>(emptyList())
-    private val busy = MutableStateFlow(false)
-    private val diagnostics = MutableStateFlow(CaptureDiagnostics.snapshot(context))
+        val state: StateFlow<CaptureUiState> =
+            combine(
+                captureDao.observeByStatus(CaptureStatus.PENDING),
+                captureDao.observeByStatus(CaptureStatus.REJECTED),
+                accounts,
+                busy,
+                diagnostics,
+            ) { pending, rejected, accountList, isBusy, diag ->
+                CaptureUiState(
+                    captures = pending,
+                    notCaptured = rejected,
+                    accounts = accountList,
+                    busy = isBusy,
+                    diagnostics = diag,
+                )
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = CaptureUiState(),
+            )
 
-    val state: StateFlow<CaptureUiState> = combine(
-        captureDao.observeByStatus(CaptureStatus.PENDING),
-        captureDao.observeByStatus(CaptureStatus.REJECTED),
-        accounts,
-        busy,
-        diagnostics,
-    ) { pending, rejected, accountList, isBusy, diag ->
-        CaptureUiState(
-            captures = pending,
-            notCaptured = rejected,
-            accounts = accountList,
-            busy = isBusy,
-            diagnostics = diag,
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = CaptureUiState(),
-    )
+        init {
+            viewModelScope.launch {
+                accounts.value = accountRepository.findAll()
+                runCatching { processor.recoverReceived() }
+                refreshNotification()
+            }
+        }
 
-    init {
-        viewModelScope.launch {
-            accounts.value = accountRepository.findAll()
+        fun approve(
+            captureId: UUID,
+            accountId: UUID,
+            autoApproveSender: Boolean,
+        ) {
+            viewModelScope.launch {
+                busy.value = true
+                runCatching { processor.approve(captureId, accountId, autoApproveSender) }
+                refreshNotification()
+                busy.value = false
+            }
+        }
+
+        fun discard(captureId: UUID) {
+            viewModelScope.launch {
+                busy.value = true
+                runCatching { processor.discard(captureId) }
+                refreshNotification()
+                busy.value = false
+            }
+        }
+
+        fun deleteNotCaptured(captureIds: Set<UUID>) {
+            if (captureIds.isEmpty()) return
+            viewModelScope.launch {
+                busy.value = true
+                runCatching { processor.deleteRejected(captureIds) }
+                busy.value = false
+            }
+        }
+
+        fun reparseNotCaptured(captureIds: Set<UUID>) {
+            if (captureIds.isEmpty()) return
+            viewModelScope.launch {
+                busy.value = true
+                runCatching { processor.reparseRejected(captureIds) }
+                refreshNotification()
+                busy.value = false
+            }
+        }
+
+        fun refreshDiagnostics() {
+            diagnostics.value = CaptureDiagnostics.snapshot(context)
+        }
+
+        fun openRules() {
+            navigation.navigateTo(CaptureRulesScreen)
+        }
+
+        fun back() {
+            navigation.back()
+        }
+
+        /** Keeps the nag in sync with the queue instead of waiting for the next incoming SMS. */
+        private suspend fun refreshNotification() {
+            notifier.notifyPending(processor.countPending())
         }
     }
-
-    fun approve(captureId: UUID, accountId: UUID, autoApproveSender: Boolean) {
-        viewModelScope.launch {
-            busy.value = true
-            runCatching { processor.approve(captureId, accountId, autoApproveSender) }
-            refreshNotification()
-            busy.value = false
-        }
-    }
-
-    fun discard(captureId: UUID) {
-        viewModelScope.launch {
-            busy.value = true
-            runCatching { processor.discard(captureId) }
-            refreshNotification()
-            busy.value = false
-        }
-    }
-
-    fun refreshDiagnostics() {
-        diagnostics.value = CaptureDiagnostics.snapshot(context)
-    }
-
-    fun openRules() {
-        navigation.navigateTo(CaptureRulesScreen)
-    }
-
-    fun back() {
-        navigation.back()
-    }
-
-    /** Keeps the nag in sync with the queue instead of waiting for the next incoming SMS. */
-    private suspend fun refreshNotification() {
-        notifier.notifyPending(processor.countPending())
-    }
-}

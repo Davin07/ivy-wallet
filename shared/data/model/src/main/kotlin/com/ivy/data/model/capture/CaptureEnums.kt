@@ -14,14 +14,17 @@ enum class CaptureDirection {
 /**
  * Lifecycle of a captured bank alert.
  *
+ * - [RECEIVED]  raw delivery durably stored before parsing; survives process death and is
+ *   resumed or re-parsed later with the current parser version
  * - [PENDING]   parsed and waiting for the user (or for the rule's auto-approve threshold)
  * - [APPROVED]  became a real Ivy transaction, see [SmsCaptureEntity.transactionId]
  * - [DISCARDED] user rejected it; the template is learned as noise
- * - [DUPLICATE] already covered by another capture or an existing Ivy transaction
+ * - [DUPLICATE] exact re-delivery (same sender, body and carrier timestamp) or same bank ref
  * - [REJECTED]  delivered but not bookable (OTP, promo, unparsed wording). Kept so the user
- *   can see that the app did receive the SMS, and why it was not used.
+ *   can see that the app did receive the SMS, why it was not used, and re-parse it later.
  */
 enum class CaptureStatus {
+    RECEIVED,
     PENDING,
     APPROVED,
     DISCARDED,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,17 +24,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,7 +60,6 @@ import com.ivy.data.model.Account
 import com.ivy.data.model.capture.CaptureDirection
 import com.ivy.design.system.colors.IvyColors
 import com.ivy.navigation.screenScopedViewModel
-import com.ivy.ui.component.BackButton
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,9 +74,10 @@ fun CaptureReviewScreen() {
     // "last seen" is never stale.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshDiagnostics()
-        }
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshDiagnostics()
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -86,41 +86,63 @@ fun CaptureReviewScreen() {
         state = state,
         onApprove = viewModel::approve,
         onDiscard = viewModel::discard,
+        onDeleteNotCaptured = viewModel::deleteNotCaptured,
+        onReparseNotCaptured = viewModel::reparseNotCaptured,
         onOpenRules = viewModel::openRules,
         onBack = viewModel::back,
         onRefreshDiagnostics = viewModel::refreshDiagnostics,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CaptureReviewUi(
     state: CaptureUiState,
     onApprove: (captureId: UUID, accountId: UUID, autoApprove: Boolean) -> Unit,
     onDiscard: (UUID) -> Unit,
+    onDeleteNotCaptured: (Set<UUID>) -> Unit,
+    onReparseNotCaptured: (Set<UUID>) -> Unit,
     onOpenRules: () -> Unit,
     onBack: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
 ) {
+    val context = LocalContext.current
+    var selectedNotCaptured by remember { mutableStateOf<Set<UUID>>(emptySet()) }
+    var confirmDeleteNotCaptured by remember { mutableStateOf(false) }
+    val rejectedIds = state.notCaptured.map { it.id }.toSet()
+
+    // Drop selections that were deleted, shared away or pruned.
+    LaunchedEffect(rejectedIds) {
+        selectedNotCaptured = selectedNotCaptured intersect rejectedIds
+    }
+    val selectedCaptures = state.notCaptured.filter { it.id in selectedNotCaptured }
+
     Scaffold(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                navigationIcon = { BackButton(onClick = onBack) },
-                title = { Text("SMS capture") },
-                actions = {
-                    TextButton(onClick = onOpenRules) {
-                        Text("Rules")
-                    }
-                },
-            )
+            CaptureTopAppBar(
+                title = "SMS capture",
+                onBack = onBack,
+            ) {
+                TextButton(
+                    onClick = onOpenRules,
+                    enabled = !state.busy,
+                ) {
+                    Text("Rules")
+                }
+            }
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier =
+                Modifier
+                    .padding(padding)
+                    .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { SmsPermissionCard() }
 
@@ -146,76 +168,219 @@ private fun CaptureReviewUi(
 
             if (state.notCaptured.isNotEmpty()) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Not captured",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        ShareNotCapturedButton(state.notCaptured)
-                    }
+                    NotCapturedHeader(
+                        total = state.notCaptured.size,
+                        selectedCount = selectedNotCaptured.size,
+                        allSelected = selectedNotCaptured.size == state.notCaptured.size,
+                        enabled = !state.busy,
+                        onToggleSelectAll = {
+                            selectedNotCaptured =
+                                if (selectedNotCaptured.size == state.notCaptured.size) {
+                                    emptySet()
+                                } else {
+                                    rejectedIds
+                                }
+                        },
+                        onShareSelected = {
+                            shareNotCaptured(context, selectedCaptures)
+                        },
+                        onReparseSelected = {
+                            onReparseNotCaptured(selectedNotCaptured)
+                            selectedNotCaptured = emptySet()
+                        },
+                        onDeleteSelected = { confirmDeleteNotCaptured = true },
+                    )
                 }
-                items(state.notCaptured.take(5), key = { "rejected-${it.id}" }) { capture ->
-                    NotCapturedRow(capture)
+                items(state.notCaptured, key = { "rejected-${it.id}" }) { capture ->
+                    NotCapturedRow(
+                        capture = capture,
+                        selected = capture.id in selectedNotCaptured,
+                        onSelectedChange = { selected ->
+                            selectedNotCaptured =
+                                if (selected) {
+                                    selectedNotCaptured + capture.id
+                                } else {
+                                    selectedNotCaptured - capture.id
+                                }
+                        },
+                    )
                 }
             }
 
             item { CaptureHealthCard(state.diagnostics, onRefreshDiagnostics) }
         }
     }
+
+    if (confirmDeleteNotCaptured && selectedNotCaptured.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteNotCaptured = false },
+            title = { Text("Delete messages?") },
+            text = {
+                Text(
+                    "Remove ${selectedNotCaptured.size} message(s) from Not captured? " +
+                        "No transaction is changed.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteNotCaptured(selectedNotCaptured)
+                        selectedNotCaptured = emptySet()
+                        confirmDeleteNotCaptured = false
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteNotCaptured = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NotCapturedHeader(
+    total: Int,
+    selectedCount: Int,
+    allSelected: Boolean,
+    enabled: Boolean,
+    onToggleSelectAll: () -> Unit,
+    onShareSelected: () -> Unit,
+    onReparseSelected: () -> Unit,
+    onDeleteSelected: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Not captured",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = total.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.outline,
+            )
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = onToggleSelectAll, enabled = enabled) {
+                Text(if (allSelected) "Clear" else "Select all")
+            }
+        }
+
+        if (selectedCount > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onShareSelected, enabled = enabled) {
+                    Text("Share ($selectedCount)")
+                }
+                TextButton(onClick = onReparseSelected, enabled = enabled) {
+                    Text("Reparse ($selectedCount)")
+                }
+                TextButton(onClick = onDeleteSelected, enabled = enabled) {
+                    Text(
+                        text = "Delete ($selectedCount)",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = "Select messages to share their sanitised template, reparse them or remove them from the list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline,
+            )
+        }
+    }
 }
 
 /**
- * Sends the shape of every missed message, never its contents: amounts, account
+ * Sends the shape of the selected missed messages, never their contents: amounts, account
  * numbers, counterparties and merchant names are replaced on the device first.
  */
-@Composable
-private fun ShareNotCapturedButton(captures: List<SmsCaptureEntity>) {
-    val context = LocalContext.current
-    TextButton(
-        onClick = {
-            val text = captures
-                .take(60)
-                .joinToString(separator = "\n\n") { capture ->
-                    "${capture.senderKey} (${plainReason(capture.rejectReason)}):\n" +
-                        SmsTemplate.sanitize(capture.body)
-                }
-                .take(40_000)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Ivy Plus — messages not captured")
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(Intent.createChooser(intent, "Share message templates"))
+private fun shareNotCaptured(
+    context: Context,
+    captures: List<SmsCaptureEntity>,
+) {
+    if (captures.isEmpty()) return
+    val text =
+        captures
+            .take(60)
+            .joinToString(separator = "\n\n") { capture ->
+                "${capture.senderKey} (${plainReason(capture.rejectReason)}):\n" +
+                    SmsTemplate.sanitize(capture.body)
+            }.take(40_000)
+    val intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Ivy Plus — messages not captured")
+            putExtra(Intent.EXTRA_TEXT, text)
         }
-    ) {
-        Text("Share template")
-    }
+    context.startActivity(Intent.createChooser(intent, "Share message templates"))
 }
 
 /** A message the app received but did not turn into a capture. Shown so rejection is never silent. */
 @Composable
-private fun NotCapturedRow(capture: SmsCaptureEntity) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "${capture.senderKey} · ${formatTime(capture)}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            text = plainReason(capture.rejectReason),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.outline,
-        )
-        Text(
-            text = capture.body,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+private fun NotCapturedRow(
+    capture: SmsCaptureEntity,
+    selected: Boolean,
+    onSelectedChange: (Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CaptureCardShape,
+        colors = captureCardColors(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = selected,
+                        role = Role.Checkbox,
+                        onValueChange = onSelectedChange,
+                    ).padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = null,
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = capture.senderKey,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = formatTime(capture),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = plainReason(capture.rejectReason),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = capture.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -234,13 +399,18 @@ private fun CaptureHealthCard(
     val seen = diagnostics.lastSeenAt
     val processed = diagnostics.lastProcessedAt
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CaptureCardShape,
+        colors = captureCardColors(),
+    ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "Capture health",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onRefresh) {
@@ -260,37 +430,40 @@ private fun CaptureHealthCard(
             }
             HealthRow(
                 label = "Last SMS seen",
-                value = seen?.let {
-                    val sender = diagnostics.lastSeenRawSender
-                        ?: diagnostics.lastSeenSender
-                        ?: "unknown sender"
-                    "${formatMillis(it)} · $sender"
-                } ?: "Never",
+                value =
+                    seen?.let {
+                        val sender =
+                            diagnostics.lastSeenRawSender
+                                ?: diagnostics.lastSeenSender
+                                ?: "unknown sender"
+                        "${formatMillis(it)} · $sender"
+                    } ?: "Never",
             )
             HealthRow(
                 label = "Last processed",
                 value = processed?.let(::formatMillis) ?: "Never",
             )
 
-            val warnings = buildList {
-                if (!granted) {
-                    add("Android is not delivering messages to this app. Allow SMS access above.")
+            val warnings =
+                buildList {
+                    if (!granted) {
+                        add("Android is not delivering messages to this app. Allow SMS access above.")
+                    }
+                    if (diagnostics.unreadableDeliveries > 0) {
+                        add(
+                            "${diagnostics.unreadableDeliveries} message(s) arrived without a readable " +
+                                "body. Grant SMS access again.",
+                        )
+                    }
+                    diagnostics.enqueueError?.let { add("Could not queue a message: $it") }
+                    diagnostics.processingError?.let { add("Processing failed: $it") }
+                    if (granted && seen != null && (processed == null || processed < seen)) {
+                        add(
+                            "A message was received but never processed. If this survives a restart, " +
+                                "the background job is being blocked.",
+                        )
+                    }
                 }
-                if (diagnostics.unreadableDeliveries > 0) {
-                    add(
-                        "${diagnostics.unreadableDeliveries} message(s) arrived without a readable " +
-                            "body. Grant SMS access again.",
-                    )
-                }
-                diagnostics.enqueueError?.let { add("Could not queue a message: $it") }
-                diagnostics.processingError?.let { add("Processing failed: $it") }
-                if (granted && seen != null && (processed == null || processed < seen)) {
-                    add(
-                        "A message was received but never processed. If this survives a restart, " +
-                            "the background job is being blocked.",
-                    )
-                }
-            }
             warnings.forEach { warning ->
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -311,11 +484,16 @@ private fun CaptureHealthCard(
 }
 
 @Composable
-private fun HealthRow(label: String, value: String, highlight: Boolean = false) {
+private fun HealthRow(
+    label: String,
+    value: String,
+    highlight: Boolean = false,
+) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
     ) {
         Text(
             text = label,
@@ -326,11 +504,12 @@ private fun HealthRow(label: String, value: String, highlight: Boolean = false) 
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = if (highlight) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
+            color =
+                if (highlight) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             modifier = Modifier.weight(1f),
         )
     }
@@ -343,30 +522,32 @@ private fun rememberSmsPermissionGranted() =
         val granted = remember { mutableStateOf(context.hasSmsPermission()) }
         val owner = LocalLifecycleOwner.current
         DisposableEffect(owner) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    granted.value = context.hasSmsPermission()
+            val observer =
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        granted.value = context.hasSmsPermission()
+                    }
                 }
-            }
             owner.lifecycle.addObserver(observer)
             onDispose { owner.lifecycle.removeObserver(observer) }
         }
         granted
     }
 
-private fun plainReason(reason: String?): String = when {
-    reason == null -> "Not recognised as a payment"
-    reason.startsWith("Matched reject pattern") -> "Looks like an OTP, a failed payment or a reminder"
-    reason.startsWith("No financial keywords") -> "Not a payment alert"
-    reason.startsWith("No monetary amount") -> "No amount found in the message"
-    reason.startsWith("Matched SMS promo") -> "Looks like a promotion"
-    reason.startsWith("Sender filtered") -> "Reads like a payment, but the sender is not a bank id"
-    reason.startsWith("Parser error") -> "Could not read this message"
-    else -> reason
-}
+private fun plainReason(reason: String?): String =
+    when {
+        reason == null -> "Not recognised as a payment"
+        reason.startsWith("Matched reject pattern") -> "Looks like an OTP, a failed payment or a reminder"
+        reason.startsWith("No financial keywords") -> "Not a payment alert"
+        reason.startsWith("No monetary amount") -> "No amount found in the message"
+        reason.startsWith("Matched SMS promo") -> "Looks like a promotion"
+        reason.startsWith("Sender filtered") -> "Reads like a payment, but the sender is not a bank id"
+        reason.startsWith("Blocked by learned") -> "Similar to a message you discarded earlier"
+        reason.startsWith("Parser error") -> "Could not read this message"
+        else -> reason
+    }
 
-private fun formatMillis(millis: Long): String =
-    TIME_FORMATTER.format(Instant.ofEpochMilli(millis))
+private fun formatMillis(millis: Long): String = TIME_FORMATTER.format(Instant.ofEpochMilli(millis))
 
 @Composable
 private fun EmptyNote(text: String) {
@@ -382,31 +563,40 @@ private fun EmptyNote(text: String) {
 private fun SmsPermissionCard() {
     val context = LocalContext.current
     val grantedState = rememberSmsPermissionGranted()
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { grantedState.value = it }
+    val launcher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { grantedState.value = it }
 
     if (grantedState.value) return
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CaptureCardShape,
+        colors = captureCardColors(),
+    ) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 text = "SMS access is off",
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Ivy can only spot bank alerts after you allow it. Nothing is sent " +
-                    "anywhere — parsing happens on this device.",
+                text =
+                    "Ivy can only spot bank alerts after you allow it. Nothing is sent " +
+                        "anywhere — parsing happens on this device.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.outline,
             )
             Spacer(Modifier.height(16.dp))
             Button(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp),
+                shape = CaptureButtonShape,
                 onClick = { launcher.launch(Manifest.permission.RECEIVE_SMS) },
             ) {
                 Text("Allow SMS access")
@@ -433,15 +623,20 @@ private fun CaptureCard(
     var selectedAccountId by remember(capture.id, knownAccountIds) {
         mutableStateOf(
             capture.accountId?.takeIf { it in knownAccountIds }
-                ?: accounts.singleOrNull()?.id?.value
+                ?: accounts.singleOrNull()?.id?.value,
         )
     }
     var autoApprove by remember(capture.id) { mutableStateOf(false) }
 
-    val currency = accounts.firstOrNull { it.id.value == capture.accountId }?.asset?.code
-        ?: "INR"
+    val currency =
+        accounts.firstOrNull { it.id.value == capture.accountId }?.asset?.code
+            ?: "INR"
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CaptureCardShape,
+        colors = captureCardColors(),
+    ) {
         Column(Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -450,38 +645,65 @@ private fun CaptureCard(
             ) {
                 Text(
                     text = capture.payee ?: "Unknown payee",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = formatAmount(capture, currency),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (capture.direction == CaptureDirection.CREDIT) {
-                        IvyColors.Green.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color =
+                        if (capture.direction == CaptureDirection.CREDIT) {
+                            IvyColors.Green.primary
+                        } else {
+                            IvyColors.Red.primary
+                        },
                 )
             }
 
             Spacer(Modifier.height(4.dp))
 
             Text(
-                text = listOfNotNull(
-                    capture.bankName,
-                    capture.accountTail?.let { "A/c ••$it" },
-                    formatTime(capture),
-                ).joinToString(" · "),
+                text =
+                    listOfNotNull(
+                        capture.bankName,
+                        capture.accountTail?.let { "A/c ••$it" },
+                        formatTime(capture),
+                    ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
             )
 
+            val note = capture.note?.takeIf { it.isNotBlank() }
+            if (note != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
+
+            if (capture.possibleDuplicateOf != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text =
+                        "A manual transaction with this amount and time already exists in Ivy — " +
+                            "check it before adding.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             if (capture.isTransfer || capture.excludeFromSpend) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Self transfer or bill payment — approving records it as an expense, " +
-                        "so it will count as spend.",
+                    text =
+                        "Self transfer or bill payment — approving records it as an expense, " +
+                            "so it will count as spend.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -491,8 +713,9 @@ private fun CaptureCard(
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Account",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 accounts.forEach { account ->
                     AccountOption(
@@ -526,6 +749,7 @@ private fun CaptureCard(
                 Spacer(Modifier.width(8.dp))
                 Button(
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    shape = CaptureButtonShape,
                     enabled = !busy && selectedAccountId != null,
                     onClick = {
                         selectedAccountId?.let { onApprove(capture.id, it, autoApprove) }
@@ -553,14 +777,14 @@ private fun AccountOption(
     onSelect: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = selected,
-                role = Role.RadioButton,
-                onValueChange = { onSelect() },
-            )
-            .defaultMinSize(minHeight = 48.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = selected,
+                    role = Role.RadioButton,
+                    onValueChange = { onSelect() },
+                ).defaultMinSize(minHeight = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(
@@ -571,6 +795,7 @@ private fun AccountOption(
         Text(
             text = account.name.value,
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -581,14 +806,14 @@ private fun AutoApproveRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = onCheckedChange,
-            )
-            .defaultMinSize(minHeight = 48.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    role = Role.Checkbox,
+                    onValueChange = onCheckedChange,
+                ).defaultMinSize(minHeight = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(
@@ -599,6 +824,7 @@ private fun AutoApproveRow(
         Text(
             text = "Auto-approve this sender from now on",
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -616,19 +842,22 @@ private fun Context.openAppSettings() {
         Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", packageName, null),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 }
 
-private fun formatAmount(capture: SmsCaptureEntity, currency: String): String {
+private fun formatAmount(
+    capture: SmsCaptureEntity,
+    currency: String,
+): String {
     val paise = capture.amountPaise ?: return "?"
     val sign = if (capture.direction == CaptureDirection.CREDIT) "+" else "−"
     return "$sign$currency " + String.format(Locale.US, "%.2f", paise / 100.0)
 }
 
-private fun formatTime(capture: SmsCaptureEntity): String =
-    TIME_FORMATTER.format(capture.receivedAt)
+private fun formatTime(capture: SmsCaptureEntity): String = TIME_FORMATTER.format(capture.receivedAt)
 
 private val TIME_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.US)
+    DateTimeFormatter
+        .ofPattern("d MMM, HH:mm", Locale.US)
         .withZone(ZoneId.systemDefault())

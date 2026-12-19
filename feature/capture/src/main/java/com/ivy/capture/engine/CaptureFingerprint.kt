@@ -8,20 +8,17 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 /**
- * Content identity of an alert. Two deliveries of the same SMS (carrier retry, duplex
- * request) produce the same fingerprint and collapse into one capture.
+ * Content identity of an alert. Two deliveries of the same SMS (carrier retry, duplicate
+ * PDU) carry the same sender, body and carrier timestamp, so they collapse into one capture.
  *
- * The minute bucket is part of the hash: the same body re-sent a day later (two identical
- * Rs.50 payments) must NOT be treated as a duplicate.
+ * The timestamp is exact (seconds, from the PDU), not a time bucket: two real payments of
+ * the same amount at the same merchant seconds apart are distinct alerts, not duplicates.
+ * Deduplicating on a minute bucket silently dropped the second one.
  */
 object CaptureFingerprint {
 
-    private const val BUCKET_SECONDS = 60L
-
-    fun of(senderKey: String, body: String, receivedAt: Instant): String {
-        val bucket = receivedAt.epochSecond / BUCKET_SECONDS
-        return sha256("$senderKey|$bucket|$body")
-    }
+    fun of(senderKey: String, body: String, receivedAt: Instant): String =
+        sha256("$senderKey|${receivedAt.epochSecond}|$body")
 
     private fun sha256(value: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
